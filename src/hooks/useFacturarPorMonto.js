@@ -8,6 +8,7 @@
 //    ocurre del lado del cliente, sin tocar la base.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { logger } from '../lib/logger'
+import { formatearNombreCliente } from '../lib/clientes'
 import { firstOfMonth, today } from '../lib/facturas'
 import {
   ESTADO_EDICION_INICIAL, calcularResumen, hayCambios, hayEdicionesSinExportar, reducirEdicion, validarDoc,
@@ -64,7 +65,13 @@ export function useFacturarPorMonto() {
       if (reqId !== reqRef.current) return false
 
       const { docs, ...resto } = modelo
-      setMeta({ ...resto, desdeHabituales: Boolean(permitirSinBase && modelo.sinBase) })
+      // El nombre visible (pantalla, título del listado y PDF) sale del cliente elegido, con el
+      // formato único «Nombre Apellido»; el resto del resultado es el que devolvió la RPC.
+      setMeta({
+        ...resto,
+        cliente: { ...resto.cliente, nombre: formatearNombreCliente(form.cliente) },
+        desdeHabituales: Boolean(permitirSinBase && modelo.sinBase),
+      })
 
       if (!docs) {
         dispatch({ tipo: 'limpiar' })

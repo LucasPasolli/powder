@@ -93,7 +93,7 @@ export default function ResumenPorMonto({
                 </span>
               </button>
               <Button size="sm" icon={Download} className={`${TOQUE} flex-shrink-0`} loading={generando}
-                disabled={lineas === 0 || bloqueado} aria-label={`Descargar PDF de ${label}`}
+                disabled={lineas === 0 || bloqueado} aria-label={`Exportar PDF de ${label}`}
                 onClick={() => onDescargar(tipo)}>
                 PDF
               </Button>

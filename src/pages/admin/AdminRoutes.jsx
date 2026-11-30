@@ -3,8 +3,8 @@
 //   <Route path="/admin/*" element={<RequireAuth><AdminRoutes Guard={RequireSpecialAuth} /></RequireAuth>} />
 //
 // SEGURIDAD (segunda capa, SpecialAuthGate):
-//  • UN SOLO guard envuelve TODO el árbol /admin/* (tarjetas, Facturas, Estadísticas y las
-//    secciones del ex-ABMC). Se ingresa la contraseña una vez y se navega libremente por
+//  • UN SOLO guard envuelve TODO el árbol /admin/* (tarjetas, Estadísticas y las
+//    secciones: Facturas y las del ex-ABMC). Se ingresa la contraseña una vez y se navega libremente por
 //    cualquier apartado del panel: el guard no se remonta al cambiar de ruta interna, así que
 //    no se dispara la revocación/período de gracia de SpecialAuthContext.
 //  • Al salir del panel el guard se desmonta y aplica el comportamiento habitual del contexto
@@ -21,8 +21,8 @@ import SeccionConPestanas from './SeccionConPestanas'
 import { RUTA_PANEL } from './areas'
 import { SECCIONES } from './secciones'
 
-// Módulos conservados sin cambios de lógica.
-const Facturas = lazy(() => import('../Facturas'))
+// Módulo conservado sin cambios de lógica. Facturas ya no es una ruta propia: es la sección
+// `facturas` de SECCIONES (pestañas «Facturas del período» y «Facturar por monto»).
 const Estadisticas = lazy(() => import('../Estadisticas'))
 
 // Clave de acceso especial del panel. Se reutiliza la de "abmc" (ya configurada en el servidor,
@@ -50,7 +50,6 @@ export default function AdminRoutes({ Guard }) {
     <Guard pageKey={PAGE_KEY_PANEL} label={LABEL_PANEL}>
       <Routes>
         <Route index element={<PanelAdministrativo />} />
-        <Route path="facturas" element={conSuspense(Facturas, 'Cargando Facturas')} />
         <Route path="estadisticas" element={conSuspense(Estadisticas, 'Cargando Estadísticas')} />
         {Object.entries(SECCIONES).map(([slug, seccion]) => (
           <Route key={slug} path={`${slug}/:tab?`} element={<SeccionConPestanas slug={slug} seccion={seccion} />} />

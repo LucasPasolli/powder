@@ -3,6 +3,7 @@
 // Los componentes React NO deben importar supabase directamente.
 
 import { supabase } from '../lib/supabase'
+import { buscarEnClientes } from '../lib/clientes'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -46,90 +47,77 @@ export async function obtenerClientesActivos() {
   return data.map(mapCliente)
 }
 
-/**
- * Busca un cliente por ID exacto o por nombre/apellido/apodo (búsqueda parcial).
- * Equivale a las dos queries de Presupuestador: byId + byName con LIMIT 300.
- * Retorna { porId, porNombre } para que el componente decida cuál usar.
- *
- * CAMBIO: cuando el texto contiene espacios (ej. "Juan G"), se ejecutan
- * queries adicionales cruzando las partes contra nombre y apellido por
- * separado, y luego se deduplican los resultados en el cliente.
- * Esto soluciona que "Juan G" no matcheara nada porque el ilike buscaba
- * la cadena completa dentro de un único campo.
- */
-export async function buscarClientes(texto) {
-  const textoLimpio = texto?.trim() ?? ''
+// ─── Catálogo en memoria (búsqueda insensible a tildes) ──────────────────────
+//
+// POR QUÉ NO `ilike` EN EL SERVIDOR: `ilike` distingue tildes («maria» no encuentra «María»),
+// y cruzar nombre × apellido en cualquier orden exigía consultas extra. Con el catálogo de
+// clientes activos en memoria la búsqueda es instantánea, insensible a tildes y mayúsculas,
+// y admite cualquier orden de palabras (ver lib/clientes.js). El catálogo se pagina (Supabase
+// devuelve como máximo 1000 filas por consulta), se comparte entre llamadas simultáneas y
+// se invalida al crear, editar o desactivar un cliente.
+//
+// Escalabilidad: pensado para miles de clientes. Si el padrón crece a decenas de miles,
+// pasar a una RPC con `unaccent` + `pg_trgm` manteniendo la firma de `buscarClientes`.
 
-  // Palabras individuales (sin vacías) para búsqueda cruzada
-  const partes = textoLimpio.split(/\s+/).filter(Boolean)
-  const tieneEspacios = partes.length > 1
+const TAMANO_PAGINA = 1000
+const MAX_PAGINAS = 20            // tope de seguridad: 20.000 clientes
+const VIGENCIA_CATALOGO_MS = 5 * 60 * 1000
 
-  // ── Query 1: búsqueda sobre el texto completo (campo único que lo contiene)
-  // Cubre: apodo, nombre_comercio, y nombres/apellidos compuestos con espacio.
-  const q1 = supabase
-    .from('cliente')
-    .select('*')
-    .eq('activo', true)
-    .or(
-      `nombre.ilike.%${textoLimpio}%,` +
-      `apellido.ilike.%${textoLimpio}%,` +
-      `apodo.ilike.%${textoLimpio}%,` +
-      `nombre_comercio.ilike.%${textoLimpio}%`
-    )
-    .order('apellido')
-    .limit(100)
+/** @type {{datos: Array<ReturnType<typeof mapCliente>>, cargadoEn: number}|null} */
+let catalogo = null
+/** @type {Promise<Array<ReturnType<typeof mapCliente>>>|null} */
+let catalogoEnCurso = null
 
-  // ── Query 2 (solo si hay espacios): cruce nombre × apellido con las partes.
-  // Ejemplo "Juan G" → busca clientes donde nombre contiene "Juan" Y apellido
-  // contiene "G", O al revés (apellido "Juan" Y nombre "G").
-  // Se lanza en paralelo con q1 y los resultados se deduplicam por id_cliente.
-  let q2Promise = Promise.resolve({ data: [], error: null })
-  if (tieneEspacios) {
-    const primera = partes[0]
-    const resto   = partes.slice(1).join(' ')
-    // Directo: primera parte → nombre, resto → apellido
-    // Inverso:  primera parte → apellido, resto → nombre
-    q2Promise = supabase
+/** Descarta el catálogo en memoria: la próxima búsqueda vuelve a consultar. */
+export function invalidarCatalogoClientes() {
+  catalogo = null
+}
+
+async function descargarCatalogo() {
+  const filas = []
+  for (let pagina = 0; pagina < MAX_PAGINAS; pagina += 1) {
+    const desde = pagina * TAMANO_PAGINA
+    const { data, error } = await supabase
       .from('cliente')
       .select('*')
       .eq('activo', true)
-      .or(
-        `and(nombre.ilike.%${primera}%,apellido.ilike.%${resto}%),` +
-        `and(apellido.ilike.%${primera}%,nombre.ilike.%${resto}%)`
-      )
-      .order('apellido')
-      .limit(100)
+      .order('id_cliente')
+      .range(desde, desde + TAMANO_PAGINA - 1)
+    if (error) manejarError('buscarClientes(catalogo)', error)
+    filas.push(...data)
+    if (data.length < TAMANO_PAGINA) break
   }
+  return filas.map(mapCliente)
+}
 
-  const porNombrePromise = Promise.all([q1, q2Promise]).then(([res1, res2]) => {
-    if (res1.error) return res1          // propaga el error del primer query
-    if (res2.error) return res1          // si el cruce falla, usamos solo q1
-    // Deduplicar por id_cliente (q1 ya viene primero → tiene prioridad de orden)
-    const seen  = new Set((res1.data ?? []).map(r => r.id_cliente))
-    const extra = (res2.data ?? []).filter(r => !seen.has(r.id_cliente))
-    return { data: [...(res1.data ?? []), ...extra], error: null }
-  })
+async function obtenerCatalogo() {
+  if (catalogo && Date.now() - catalogo.cargadoEn < VIGENCIA_CATALOGO_MS) return catalogo.datos
+  if (!catalogoEnCurso) {
+    catalogoEnCurso = descargarCatalogo()
+      .then((datos) => { catalogo = { datos, cargadoEn: Date.now() }; return datos })
+      .finally(() => { catalogoEnCurso = null })   // un error no se cachea: la próxima llamada reintenta
+  }
+  return catalogoEnCurso
+}
 
-  // Búsqueda por ID exacto: solo si el texto es un entero positivo válido
+/**
+ * Busca clientes activos por ID exacto o por nombre / apellido / apodo / comercio.
+ * Retorna { porId, porNombre } (misma forma de siempre) para que el componente decida cuál usar.
+ *
+ * La búsqueda por nombre ignora tildes y mayúsculas y no depende del orden de las palabras:
+ * «sol», «maria» y «sol maria» encuentran a «María Sol».
+ */
+export async function buscarClientes(texto) {
+  const textoLimpio = texto?.trim() ?? ''
+  if (!textoLimpio) return { porId: [], porNombre: [] }
+
+  const clientes = await obtenerCatalogo()
+
   const esId = /^\d+$/.test(textoLimpio)
-  const porIdPromise = esId
-    ? supabase
-        .from('cliente')
-        .select('*')
-        .eq('activo', true)
-        .eq('id_cliente', parseInt(textoLimpio, 10))
-        .limit(1)
-    : Promise.resolve({ data: [], error: null })
+  const id = esId ? parseInt(textoLimpio, 10) : null
+  const porId = esId ? clientes.filter((c) => c.idCliente === id).slice(0, 1) : []
 
-  const [resId, resNombre] = await Promise.all([porIdPromise, porNombrePromise])
-
-  if (resId.error)     manejarError('buscarClientes(id)', resId.error)
-  if (resNombre.error) manejarError('buscarClientes(nombre)', resNombre.error)
-
-  return {
-    porId:     resId.data.map(mapCliente),
-    porNombre: resNombre.data.map(mapCliente),
-  }
+  return { porId, porNombre: buscarEnClientes(clientes, textoLimpio) }
 }
 
 /**
@@ -171,6 +159,7 @@ export async function crearCliente(cliente) {
     .single()
 
   if (error) manejarError('crearCliente', error)
+  invalidarCatalogoClientes()
   return mapCliente(data)
 }
 
@@ -194,6 +183,7 @@ export async function actualizarCliente(idCliente, cliente) {
     .eq('id_cliente', idCliente)
 
   if (error) manejarError('actualizarCliente', error)
+  invalidarCatalogoClientes()
 }
 
 /**
@@ -208,4 +198,5 @@ export async function desactivarCliente(idCliente) {
     .eq('id_cliente', idCliente)
 
   if (error) manejarError('desactivarCliente', error)
+  invalidarCatalogoClientes()
 }

@@ -6,10 +6,13 @@
 // Es una pantalla de CONSULTA: no modifica stock, presupuestos, pagos ni saldos. Todo lo que
 // el usuario edita vive en memoria del navegador y sólo sale como PDF.
 //
+// Vive como pestaña «Facturar por monto» de la sección Facturas del Panel Administrativo
+// (/admin/facturas/monto): el selector de modo es el mismo componente que el resto del Panel.
+//
 // Estados cubiertos: inicial (vacío), cargando, error (con reintento), sin base (con oferta
 // de productos habituales o aviso de imposibilidad), listo, sin conexión.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Calculator, FileText, RotateCcw, WifiOff } from 'lucide-react'
+import { AlertCircle, FileText, WifiOff } from 'lucide-react'
 import { Button, Card, Modal, Spinner } from '../ui'
 import { logger } from '../../lib/logger'
 import { fmtFecha } from '../../lib/facturas'
@@ -71,9 +74,9 @@ export default function FacturarPorMonto() {
 
   // ── Generar (con confirmación si hay ediciones sin exportar — TASK 2, esc. 8) ──
   const pedirGenerar = useCallback(() => {
-    if (m.sinExportar && validarFormulario(m.form).valido) { setConfirmar('regenerar'); return }
+    if (m.sinExportar && validarFormulario(m.form).valido) { setConfirmar('regenerar'); return undefined }
     setAvisoExport('')
-    m.generar()
+    return m.generar()
   }, [m])
 
   const confirmarAccion = useCallback(() => {
@@ -134,11 +137,9 @@ export default function FacturarPorMonto() {
         cargando={cargando} onGenerar={pedirGenerar} />
 
       {m.fase === 'inicial' && (
-        <Card className="p-6 text-center">
-          <Calculator size={28} className="mx-auto text-surface-500" aria-hidden="true" />
-          <p className="mt-3 text-surface-300 text-base sm:text-sm font-body max-w-prose mx-auto">
-            Elegí un cliente, el período y el monto con IVA a facturar. Armamos el listado de productos
-            a partir de sus compras reales, con precios sin IVA, y podés ajustarlo antes de exportar el PDF.
+        <Card className="px-4 py-6">
+          <p className="text-center text-surface-300 text-base min-[1025px]:text-sm font-body">
+            Seleccioná un cliente y un monto para generar el listado
           </p>
         </Card>
       )}
@@ -194,14 +195,14 @@ export default function FacturarPorMonto() {
                 </h3>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:flex">
-                <Button size="sm" variant="secondary" icon={RotateCcw} className={TOQUE}
+                <Button size="sm" variant="secondary" className={TOQUE}
                   disabled={!m.hayCambios} onClick={() => setConfirmar('restablecer')}>
                   Restablecer
                 </Button>
                 <Button size="sm" className={TOQUE} loading={generando}
                   disabled={cantidadLineas[activo] === 0 || Boolean(m.validacion?.hayErrores)}
                   onClick={() => exportar(activo)}>
-                  {generando ? 'Generando…' : 'Descargar PDF'}
+                  {generando ? 'Generando…' : 'Exportar PDF'}
                 </Button>
               </div>
             </div>

@@ -67,18 +67,23 @@ function abrirSelectorSiHayMouse(input) {
  *                                               vía <label> sr-only) y, mientras el campo está vacío, hace de
  *                                               placeholder («Desde», «Hasta»). Sin ancho mínimo propio.
  *                                               Por defecto, sin cambios.
+ * @param {string}   [props.separador]           Separador del formato visible. Por defecto SEPARADOR_FECHA;
+ *                                               «Facturar por monto» usa «/» (dd/mm/aaaa).
+ * @param {string}   [props.alto]                Clases de altura del control. Por defecto ALTO_CONTROL
+ *                                               (44 px táctil / 42 px escritorio); los formularios que exigen
+ *                                               44 px en todos los anchos pasan `h-11`.
  * @param {string}   [props.className]           Clases del contenedor (ancho, márgenes).
  * Resto de props (`min`, `max`, `required`, `name`, `id`, `aria-describedby`…) van al <input>.
  */
 export default function DateField({
   label, value, onChange, clearable = true, disabled = false, id, className = '', etiquetaArriba = false,
-  compacto = false, ...rest
+  compacto = false, separador = SEPARADOR_FECHA, alto = ALTO_CONTROL, ...rest
 }) {
   const autoId = useId()
   const inputId = id ?? autoId
   const inputRef = useRef(null)
 
-  const texto = formatearFechaCorta(value)
+  const texto = formatearFechaCorta(value, separador)
   const tieneValor = texto !== ''
   const puedeBorrar = clearable && tieneValor && !disabled
 
@@ -94,7 +99,7 @@ export default function DateField({
         <label htmlFor={inputId} className={CLASE_ETIQUETA}>{label}</label>
       )}
       <div
-        className={`flex items-center w-full min-w-0 max-w-full ${ALTO_CONTROL} ${etiquetaArriba || compacto ? '' : 'sm:min-w-[12rem]'}
+        className={`flex items-center w-full min-w-0 max-w-full ${alto} ${etiquetaArriba || compacto ? '' : 'sm:min-w-[12rem]'}
                     bg-surface-700 border border-surface-600 rounded-xl transition-colors
                     focus-within:border-brand-500 focus-within:ring-1 focus-within:ring-brand-500/30
                     ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -113,7 +118,7 @@ export default function DateField({
             className={`ml-auto truncate font-body tabular-nums text-base sm:text-sm
                         ${tieneValor ? 'text-white' : 'text-surface-400'}`}
           >
-            {tieneValor ? texto : (compacto ? label : PLACEHOLDER_FECHA)}
+            {tieneValor ? texto : (compacto ? label : `dd${separador}mm${separador}aaaa`)}
           </span>
 
           <input

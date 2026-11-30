@@ -5,7 +5,7 @@
 import { lazy } from 'react'
 import {
   TrendingDown, TrendingUp, Scale, Wallet, PiggyBank,
-  Users, Truck, FileText, ShoppingCart, Tag,
+  Users, Truck, FileText, ShoppingCart, Tag, Receipt, Calculator,
 } from 'lucide-react'
 
 const pestana = (key, label, icon, cargar) => Object.freeze({ key, label, icon, Componente: lazy(cargar) })
@@ -20,6 +20,16 @@ export const SECCIONES = Object.freeze({
       pestana('debe-haber',  'Debe/Haber', Scale,        () => import('./abmc/DebeHaber')),
       pestana('saldos',      'Saldos',     Wallet,       () => import('./abmc/Saldos')),
       pestana('inversiones', 'Inversiones',PiggyBank,    () => import('./abmc/Inversiones')),
+    ]),
+  }),
+  // Facturas: «Facturas del período» y «Facturar por monto» son pestañas de la sección, con URL
+  // propia (/admin/facturas/periodo, /admin/facturas/monto) como el resto del Panel.
+  facturas: Object.freeze({
+    titulo: 'Facturas',
+    subtitulo: 'Panel administrativo',
+    pestanas: Object.freeze([
+      pestana('periodo', 'Facturas del período', Receipt,    () => import('../Facturas')),
+      pestana('monto',   'Facturar por monto',    Calculator, () => import('../../components/facturas/FacturarPorMonto')),
     ]),
   }),
   terceros: Object.freeze({
