@@ -37,6 +37,11 @@ const fmt = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency:
  * @param {() => void} [props.onCerrarError]
  * @param {boolean} [props.sinConexion]
  * @param {boolean} [props.oculta]         `true` mientras el teclado virtual está abierto.
+ * @param {string}  [props.etiquetaTotal]  Rótulo del importe (por defecto «Total a pagar»).
+ * @param {string}  [props.etiquetaRegion] Nombre accesible de la región (por defecto «Acciones del presupuesto»).
+ * @param {string}  [props.textoOcupado]   Texto del botón mientras `ocupado` (por defecto «Guardando…»).
+ * @param {boolean} [props.deshabilitada]  Deshabilita la acción sin que haya una operación en curso.
+ * @param {string}  [props.className]      Clases extra del contenedor (p. ej. variantes de media query).
  */
 export default function BarraAccionesMovil({
   total,
@@ -47,6 +52,11 @@ export default function BarraAccionesMovil({
   onCerrarError,
   sinConexion = false,
   oculta = false,
+  etiquetaTotal = 'Total a pagar',
+  etiquetaRegion = 'Acciones del presupuesto',
+  textoOcupado = 'Guardando…',
+  deshabilitada = false,
+  className = '',
 }) {
   const barraRef = useRef(null)
 
@@ -70,14 +80,14 @@ export default function BarraAccionesMovil({
     <div
       ref={barraRef}
       role="region"
-      aria-label="Acciones del presupuesto"
+      aria-label={etiquetaRegion}
       inert={oculta ? '' : undefined}
       className={`sticky bottom-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-3
                   pb-[max(0.75rem,env(safe-area-inset-bottom))]
                   bg-surface-800/95 backdrop-blur border-t border-surface-700
                   shadow-[0_-8px_24px_rgba(0,0,0,0.35)]
                   transition-opacity duration-150 motion-reduce:transition-none
-                  ${oculta ? 'invisible opacity-0' : 'opacity-100'}`}
+                  ${oculta ? 'invisible opacity-0' : 'opacity-100'} ${className}`}
     >
       {/* Región viva SIEMPRE montada: el anuncio funciona al aparecer el contenido. */}
       <div role="alert" aria-atomic="true">
@@ -111,7 +121,7 @@ export default function BarraAccionesMovil({
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 sm:flex-nowrap sm:justify-start">
-          <span className="text-surface-400 text-sm font-body">Total a pagar</span>
+          <span className="text-surface-400 text-sm font-body">{etiquetaTotal}</span>
           <span className="ml-auto whitespace-nowrap text-right font-mono font-bold text-brand-400 text-lg">
             {fmt(total)}
           </span>
@@ -119,10 +129,10 @@ export default function BarraAccionesMovil({
         <Button
           size="lg"
           onClick={onAccion}
-          disabled={ocupado}
+          disabled={ocupado || deshabilitada}
           className="w-full min-h-[48px] justify-center sm:w-auto sm:flex-shrink-0"
         >
-          {ocupado ? 'Guardando…' : textoAccion}
+          {ocupado ? textoOcupado : textoAccion}
         </Button>
       </div>
     </div>

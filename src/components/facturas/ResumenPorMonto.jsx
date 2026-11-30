@@ -6,8 +6,8 @@
 // Como en ResumenPeriodo, «seleccionar» y «descargar» son dos controles HERMANOS (un botón
 // dentro de otro botón no es operable con teclado ni lector de pantalla).
 //
-// Responsive: stats en 2 columnas (mobile) → 4 (tablet/desktop); tarjetas apiladas (mobile)
-// → 2 columnas (≥ 640 px).
+// Responsive: stats en 2 columnas (mobile y tablet: en un iPad vertical 4 columnas dejan ~140 px por
+// importe) → 4 (desktop, ≥ 1025 px); tarjetas apiladas (mobile) → 2 columnas (≥ 640 px).
 import { AlertTriangle, CheckCircle2, Download } from 'lucide-react'
 import { Button, Card } from '../ui'
 import { fmt } from '../../lib/facturas'
@@ -34,7 +34,7 @@ export default function ResumenPorMonto({
   return (
     <div className="space-y-4">
       <Card className="p-4 sm:p-6 space-y-4">
-        <dl className="grid grid-cols-2 min-[768px]:grid-cols-4 gap-x-4 gap-y-3 font-body">
+        <dl className="grid grid-cols-2 min-[1025px]:grid-cols-4 gap-x-4 gap-y-3 font-body">
           <Stat rotulo="Subtotal neto" valor={fmt(resumen.netoCentavos / 100)} />
           <Stat rotulo="IVA" valor={fmt(resumen.ivaCentavos / 100)} />
           <Stat rotulo="Total con IVA" valor={fmt(resumen.totalCentavos / 100)} destacado />
@@ -43,7 +43,7 @@ export default function ResumenPorMonto({
 
         {/* Región viva: anuncia cada recálculo (edición en vivo) a lectores de pantalla. */}
         <div role="status" aria-live="polite" aria-atomic="true"
-          className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-base sm:text-sm font-body
+          className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-base min-[1025px]:text-sm font-body
             ${exacto ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20'
                      : 'text-amber-300 bg-amber-500/10 border-amber-500/30'}`}>
           {exacto

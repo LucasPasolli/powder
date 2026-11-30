@@ -25,12 +25,19 @@ const FOCUSABLE =
  * @param {string}     props.title
  * @param {React.ReactNode} props.children   Contenido scrolleable.
  * @param {React.ReactNode} [props.footer]   Acciones fijas al pie (siempre visibles).
+ * @param {*}           [props.claveScroll]  Si cambia con el panel abierto, el contenido vuelve arriba
+ *                                           (p. ej. al pasar de un comprobante al siguiente).
  */
-export default function FullScreenSheet({ open, onClose, title, children, footer }) {
+export default function FullScreenSheet({ open, onClose, title, children, footer, claveScroll }) {
   const titleId   = useId()
   const panelRef  = useRef(null)
+  const cuerpoRef = useRef(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+
+  useEffect(() => {
+    if (cuerpoRef.current) cuerpoRef.current.scrollTop = 0
+  }, [claveScroll])
 
   useEffect(() => {
     if (!open) return undefined
@@ -88,7 +95,7 @@ export default function FullScreenSheet({ open, onClose, title, children, footer
         </button>
       </header>
 
-      <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4">{children}</div>
+      <div ref={cuerpoRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4">{children}</div>
 
       {footer && (
         <footer className="flex-shrink-0 border-t border-surface-700 bg-surface-900 px-4 pt-3

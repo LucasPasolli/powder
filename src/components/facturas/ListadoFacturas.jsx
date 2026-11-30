@@ -8,11 +8,12 @@
 //                          están en el detalle.
 //   desktop (> 1024)    → vista original con los ítems en línea.
 //
-// El detalle de mobile/tablet se abre en FullScreenSheet. Todo el estado
+// El detalle de mobile/tablet se abre en FullScreenSheet (ancho de lectura acotado en tablet y
+// con «Anterior / Siguiente» para recorrer los comprobantes sin volver al listado). Todo el estado
 // (selección, filtros, pestaña) sobrevive a una rotación porque vive acá o en
 // el padre y el cambio de layout sólo cambia el render, no desmonta estado.
 import { useMemo, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '../ui'
 import FullScreenSheet from '../ui/FullScreenSheet'
 import useBreakpoint from '../../hooks/useBreakpoint'
@@ -124,20 +125,27 @@ export default function ListadoFacturas({ grupos, titulo, hayFiltros, onLimpiarF
   const { isMobile, isTablet, isCompact } = useBreakpoint()
   const [seleccion, setSeleccion] = useState(/** @type {{idCliente: *, clave: string}|null} */ (null))
 
+  // Lista plana en el orden en que se ve (cliente por cliente): base de «Anterior / Siguiente».
+  const plano = useMemo(() => grupos.flatMap((g) => g.presupuestos.map((c) => (
+    { cliente: g, comprobante: c, clave: claveComprobante(c) }
+  ))), [grupos])
+
   // Se resuelve contra los datos vigentes: si un filtro o una recarga quita el
   // comprobante abierto, el panel se cierra solo en vez de mostrar datos viejos.
-  const detalle = useMemo(() => {
-    if (!seleccion) return null
-    const g = grupos.find((x) => x.idCliente === seleccion.idCliente)
-    const c = g?.presupuestos.find((p) => claveComprobante(p) === seleccion.clave)
-    return c ? { cliente: g, comprobante: c } : null
-  }, [grupos, seleccion])
+  const posicion = seleccion
+    ? plano.findIndex((x) => x.cliente.idCliente === seleccion.idCliente && x.clave === seleccion.clave)
+    : -1
+  const detalle = posicion >= 0 ? plano[posicion] : null
 
   const abrir = (cliente, c) => setSeleccion({ idCliente: cliente.idCliente, clave: claveComprobante(c) })
+  const ir = (delta) => {
+    const destino = plano[posicion + delta]
+    if (destino) setSeleccion({ idCliente: destino.cliente.idCliente, clave: destino.clave })
+  }
 
   if (grupos.length === 0) {
     return (
-      <div className="text-center py-10 px-2 text-surface-500 font-body text-base sm:text-sm space-y-4">
+      <div className="text-center py-10 px-2 text-surface-500 font-body text-base min-[1025px]:text-sm space-y-4">
         <p>{hayFiltros
           ? 'Ningún comprobante coincide con los filtros aplicados.'
           : 'Sin movimientos en este período para este tipo de documento.'}</p>
@@ -189,8 +197,29 @@ export default function ListadoFacturas({ grupos, titulo, hayFiltros, onLimpiarF
       </div>
 
       <FullScreenSheet open={isCompact && !!detalle} onClose={() => setSeleccion(null)}
-        title={detalle ? `Comprobante #${detalle.comprobante.idPresupuesto}` : ''}>
-        {detalle && <DetalleFactura cliente={detalle.cliente} comprobante={detalle.comprobante} esMobile={isMobile} />}
+        title={detalle ? `Comprobante #${detalle.comprobante.idPresupuesto}` : ''}
+        claveScroll={detalle ? `${detalle.cliente.idCliente}/${detalle.clave}` : null}
+        footer={detalle && plano.length > 1 && (
+          <nav aria-label="Recorrer comprobantes" className="mx-auto grid max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-2">
+            {/* aria-disabled (no `disabled`): al llegar al extremo el botón conserva el foco dentro del panel. */}
+            <Button variant="secondary" icon={ChevronLeft} className={`h-11 !py-0 justify-center ${posicion <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+              aria-disabled={posicion <= 0 || undefined} onClick={() => { if (posicion > 0) ir(-1) }}>
+              Anterior
+            </Button>
+            <p aria-live="polite" className="px-2 text-center text-surface-300 text-sm font-mono tabular-nums">
+              {posicion + 1} de {plano.length}
+            </p>
+            <Button variant="secondary" className={`h-11 !py-0 justify-center ${posicion >= plano.length - 1 ? 'opacity-50 cursor-not-allowed' : ''}`}
+              aria-disabled={posicion >= plano.length - 1 || undefined} onClick={() => { if (posicion < plano.length - 1) ir(1) }}>
+              Siguiente <ChevronRight size={15} aria-hidden="true" />
+            </Button>
+          </nav>
+        )}>
+        {detalle && (
+          <div className="mx-auto max-w-2xl">
+            <DetalleFactura cliente={detalle.cliente} comprobante={detalle.comprobante} esMobile={isMobile} />
+          </div>
+        )}
       </FullScreenSheet>
     </div>
   )

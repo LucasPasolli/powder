@@ -20,7 +20,7 @@ import { TOQUE } from './estilos'
 
 function Alerta({ children, className = '' }) {
   return (
-    <div role="alert" className={`flex items-start gap-2 text-red-400 text-base sm:text-sm bg-red-500/10
+    <div role="alert" className={`flex items-start gap-2 text-red-400 text-base min-[1025px]:text-sm bg-red-500/10
                                   border border-red-500/20 rounded-xl px-4 py-2.5 font-body ${className}`}>
       <AlertCircle size={16} className="flex-shrink-0 mt-0.5" aria-hidden="true" />
       <span className="min-w-0 break-words">{children}</span>

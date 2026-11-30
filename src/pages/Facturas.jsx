@@ -4,25 +4,30 @@
 // pone SeccionConPestanas (ver pages/admin/secciones.js), igual que en el resto del Panel.
 // Toda la lógica de dominio vive en lib/facturas.js y lib/facturasPdf.js; el layout
 // responsive en components/facturas/*.
+// Mobile / tablet (≤ 1024 px): «Descargar PDF» vive en una barra fija al pie con el total de la
+// pestaña activa (el listado por clientes puede medir varias pantallas); desde 1025 px sigue en la cabecera.
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { obtenerFacturasConDetalles } from '../services/presupuestosService'
 import { Card, Button, Spinner } from '../components/ui'
 import { FileText, Download, WifiOff } from 'lucide-react'
 import { logger } from '../lib/logger'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
+import { useBreakpoint } from '../hooks/useBreakpoint'
+import { useTecladoVirtual } from '../hooks/useTecladoVirtual'
 import { useEntregaPdf } from '../hooks/useEntregaPdf'
 import {
   FILTROS_VACIOS, METODOS_EFECTIVO, METODOS_NO_EFECTIVO, agruparPresupuestos, contarFiltros,
-  filtrarGrupos, firstOfMonth, today, validarPeriodo,
+  filtrarGrupos, firstOfMonth, today, totalesGrupos, validarPeriodo,
 } from '../lib/facturas'
 import PanelFiltros from '../components/facturas/PanelFiltros'
 import ResumenPeriodo from '../components/facturas/ResumenPeriodo'
 import ListadoFacturas from '../components/facturas/ListadoFacturas'
+import BarraAccionesMovil from '../components/presupuestos/BarraAccionesMovil'
 import { TOQUE } from '../components/facturas/estilos'
 
 const TITULOS = {
-  noEfectivo: { pantalla: 'Transferencia y Cuenta Corriente', pdf: 'Factura — Transferencia y Cuenta Corriente' },
-  efectivo:   { pantalla: 'Efectivo',                         pdf: 'Factura — Efectivo' },
+  noEfectivo: { pantalla: 'Transferencia y Cuenta Corriente', corto: 'Transferencia + CC', pdf: 'Factura — Transferencia y Cuenta Corriente' },
+  efectivo:   { pantalla: 'Efectivo',                         corto: 'Efectivo',           pdf: 'Factura — Efectivo' },
 }
 
 const COLOR_AVISO = {
@@ -32,6 +37,8 @@ const COLOR_AVISO = {
 
 export default function Facturas() {
   const online = useOnlineStatus()
+  const { isCompact } = useBreakpoint()
+  const tecladoAbierto = useTecladoVirtual()
   const [periodo,   setPeriodo]   = useState(() => ({ desde: firstOfMonth(), hasta: today() }))
   const [filtros,   setFiltros]   = useState(FILTROS_VACIOS)
   const [datos,     setDatos]     = useState(null)
@@ -101,10 +108,15 @@ export default function Facturas() {
 
   const tabActiva = vista ? vista[activeTab] : []
 
+  // Barra fija de descarga (≤ 1024 px). Con ella visible, el error de PDF se muestra ahí y no arriba.
+  const barraVisible = isCompact && Boolean(vista) && tabActiva.length > 0
+  const errorPdf = aviso?.tipo === 'error' ? aviso.texto : ''
+  const textoAviso = aviso && !(barraVisible && errorPdf) ? aviso.texto : ''
+
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
       {!online && (
-        <div role="status" className="flex items-start gap-2 text-yellow-400 text-base sm:text-sm bg-yellow-500/10
+        <div role="status" className="flex items-start gap-2 text-yellow-400 text-base min-[1025px]:text-sm bg-yellow-500/10
                                        border border-yellow-500/20 rounded-xl px-4 py-2.5 font-body">
           <WifiOff size={16} className="flex-shrink-0 mt-0.5" aria-hidden="true" />
           Sin conexión. Los datos mostrados pueden estar desactualizados.
@@ -133,7 +145,8 @@ export default function Facturas() {
                   Vista previa — {TITULOS[activeTab].pantalla}
                 </h3>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:flex">
+              {/* ≤ 1024 px la acción está en la barra fija inferior. */}
+              <div className="hidden min-[1025px]:flex gap-2">
                 <Button size="sm" icon={Download} className={TOQUE} loading={generando}
                   disabled={tabActiva.length === 0}
                   onClick={() => descargar(payload(activeTab))}>
@@ -144,9 +157,9 @@ export default function Facturas() {
 
             {/* Región viva siempre montada: los lectores de pantalla anuncian los cambios. */}
             <div role="status" aria-live="polite">
-              {aviso && (
-                <p className={`mx-4 sm:mx-6 mt-4 px-4 py-2.5 rounded-xl border text-base sm:text-sm font-body ${COLOR_AVISO[aviso.tipo]}`}>
-                  {aviso.texto}
+              {textoAviso && (
+                <p className={`mx-4 sm:mx-6 mt-4 px-4 py-2.5 rounded-xl border text-base min-[1025px]:text-sm font-body ${COLOR_AVISO[aviso.tipo]}`}>
+                  {textoAviso}
                 </p>
               )}
             </div>
@@ -162,6 +175,21 @@ export default function Facturas() {
             </div>
           </Card>
         </div>
+      )}
+
+      {barraVisible && (
+        <BarraAccionesMovil
+          total={totalesGrupos(tabActiva).total}
+          etiquetaTotal={`Total ${TITULOS[activeTab].corto}`}
+          etiquetaRegion="Descargar el PDF del período"
+          textoAccion="Descargar PDF" textoOcupado="Generando…"
+          ocupado={generando}
+          onAccion={() => descargar(payload(activeTab))}
+          error={errorPdf}
+          oculta={tecladoAbierto}
+          // Celular apaisado (poco alto): la barra no fija para no comerse media pantalla.
+          className="[@media(max-height:480px)]:static"
+        />
       )}
     </div>
   )
