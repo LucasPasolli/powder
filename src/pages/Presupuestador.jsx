@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 
 // ─── Services ────────────────────────────────────────────────────────────────
-import { crearCliente, buscarClientes, obtenerClientePorId } from '../services/clientesService'
+import { obtenerClientePorId } from '../services/clientesService'
 import { obtenerPresupuestoPorId, obtenerDetallesDePresupuesto } from '../services/presupuestosService'
 // [ANTI-DUPLICACIÓN] El alta pasa por el RPC idempotente (escenario 3 de la
 // historia de usuario). [EDICIÓN VÍA RPC] La edición también: aunque no pueda
@@ -19,7 +19,6 @@ import { calcularTotales, derivarFactorAjustable, factorCompatibleRpc } from '..
 import { obtenerSaldosPendientesDeCliente } from '../services/saldosService'
 
 // ─── Hooks ───────────────────────────────────────────────────────────────────
-import { useDebounce } from '../hooks/useDebounce'
 // [BORRADOR] Persistencia local del formulario (ver lib/borradorPresupuesto.js).
 import { useBorradorAutoguardado } from '../hooks/useBorradorAutoguardado'
 import { leerBorrador, reconciliarConCatalogo } from '../lib/borradorPresupuesto'
@@ -30,11 +29,12 @@ import BorradorBanner from '../components/presupuestos/BorradorBanner'
 import { useBreakpoint } from '../hooks/useBreakpoint'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useTecladoVirtual } from '../hooks/useTecladoVirtual'
-import { useDropdownAnclado } from '../hooks/useDropdownAnclado'
 import { aplicarSignoPct, esRecargoPct } from '../lib/pctExcepcion'
 import BarraAccionesMovil from '../components/presupuestos/BarraAccionesMovil'
 // [BUSCADORES] Carga de ítems con dos buscadores independientes (nombre / ID).
 import BuscadorProductos from '../components/presupuestos/BuscadorProductos'
+// [BUSCADOR DE CLIENTE] Componente ÚNICO del sistema (también lo usa «Facturar por monto»).
+import BuscadorCliente from '../components/clientes/BuscadorCliente'
 // [STOCK INFORMATIVO] Productos sin stock / con stock insuficiente SE PUEDEN presupuestar: el stock
 // solo se informa (etiqueta + resumen internos). Reglas puras en lib/stockPresupuesto.js.
 import EtiquetaStock, { ResumenAdvertenciasStock } from '../components/presupuestos/EtiquetaStock'
@@ -42,9 +42,9 @@ import { useEstadosStock } from '../hooks/useEstadosStock'
 import { evaluarLineas, resumirAdvertencias, tieneAdvertencia } from '../lib/stockPresupuesto'
 
 import { generarPDFPresupuesto } from '../lib/pdfPresupuesto'
-import { Button, Card, PageHeader, Modal, Input } from '../components/ui'
+import { Button, Card, PageHeader, Modal } from '../components/ui'
 import { logger } from '../lib/logger'
-import { Trash2, Search, UserPlus, CheckCircle2, AlertCircle, Download, FileText, ArrowLeft, X, Tag } from 'lucide-react'
+import { Trash2, CheckCircle2, AlertCircle, Download, FileText, ArrowLeft, X, Tag } from 'lucide-react'
 
 // ─── Constantes ────────────────────────────────────────────────────────────
 
@@ -80,8 +80,6 @@ function fmt(n) {
 function norm(s) {
   return (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 }
-
-const cap = (s) => s ? s.trim().charAt(0).toUpperCase() + s.trim().slice(1) : ''
 
 // ─── Helpers de totales ────────────────────────────────────────────────────
 // [FIX Ajuste vs Promo] `calcularTotales` vive en lib/calculoPresupuesto.js (módulo puro y
@@ -163,265 +161,6 @@ function PresupuestadorSkeleton() {
         <div className={`h-px w-full bg-surface-700`} />
         <div className={`h-6 w-56 ${p}`} />
       </div>
-    </div>
-  )
-}
-
-// ─── Modal nuevo cliente ────────────────────────────────────────────────────
-
-function NuevoClienteModal({ open, onClose, onCreated }) {
-  const empty = { nombre: '', apellido: '', cuit: '', domicilio: '', telefono: '', mail: '', apodo: '', nombreComercio: '' }
-  const [form, setForm]     = useState(empty)
-  const [errors, setErrors] = useState({})
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => { if (!open) { setForm(empty); setErrors({}) } }, [open])
-
-  function set(k, v) { setForm(p => ({ ...p, [k]: v })) }
-
-  function setField(k, v) {
-    let val = v
-    if (k === 'cuit')     val = v.replace(/[^0-9-]/g, '')
-    if (k === 'telefono') val = v.replace(/[^0-9]/g, '')
-    setForm(p => ({ ...p, [k]: val }))
-  }
-
-  async function guardar() {
-    const e = {}
-    if (!form.nombre.trim())   e.nombre   = 'Requerido'
-    if (!form.apellido.trim()) e.apellido = 'Requerido'
-    setErrors(e)
-    if (Object.keys(e).length) return
-
-    const nombre         = cap(form.nombre)
-    const apellido       = cap(form.apellido)
-    const apodo          = cap(form.apodo)
-    const nombreComercio = cap(form.nombreComercio)
-    const domicilio      = form.domicilio.replace(/\b\w/g, c => c.toUpperCase())
-
-    setSaving(true)
-    try {
-      const cliente = await crearCliente({
-        nombre, apellido,
-        cuit:           form.cuit     || null,
-        domicilio:      domicilio     || null,
-        telefono:       form.telefono || null,
-        mail:           form.mail     || null,
-        apodo:          apodo         || null,
-        nombreComercio: nombreComercio || null,
-      })
-      onClose()
-      setTimeout(() => onCreated(cliente), 0)
-    } catch (err) {
-      setErrors({ general: err.message })
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Modal open={open} onClose={onClose} title="Nuevo Cliente">
-      <div className="space-y-4">
-        {errors.general && (
-          <div role="alert" className="text-red-400 text-sm min-[1025px]:text-xs break-words bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-2">
-            {errors.general}
-          </div>
-        )}
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
-          <Input label="Nombre *"   value={form.nombre}   onChange={e => set('nombre', e.target.value)}   error={errors.nombre}   placeholder="Juan" />
-          <Input label="Apellido *" value={form.apellido} onChange={e => set('apellido', e.target.value)} error={errors.apellido} placeholder="García" />
-        </div>
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
-          <Input label="Apodo"          value={form.apodo}         onChange={e => set('apodo', e.target.value)}         placeholder="Apodo o alias" />
-          <Input label="Nombre comercio" value={form.nombreComercio} onChange={e => set('nombreComercio', e.target.value)} placeholder="Nombre del local" />
-        </div>
-        <Input label="CUIT" value={form.cuit} type="tel" inputMode="numeric" pattern="[0-9-]*"
-          onChange={e => setField('cuit', e.target.value)} placeholder="20-12345678-9"  />
-        <Input label="Domicilio" value={form.domicilio} onChange={e => set('domicilio', e.target.value)} placeholder="Av. Siempreviva 742" />
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
-          <Input label="Teléfono" value={form.telefono} type="tel" inputMode="numeric" pattern="[0-9+\-() ]*"
-            onChange={e => setField('telefono', e.target.value)} placeholder="3510000000"  />
-          <Input label="Email" value={form.mail} onChange={e => set('mail', e.target.value)} placeholder="email@ejemplo.com" />
-        </div>
-        <div className="flex gap-2 pt-2">
-          <Button variant="secondary" className="flex-1 max-[1024px]:justify-center min-h-[44px] min-[1025px]:min-h-0" onClick={onClose} disabled={saving}>Cancelar</Button>
-          <Button className="flex-1 max-[1024px]:justify-center min-h-[44px] min-[1025px]:min-h-0" onClick={guardar} disabled={saving}>{saving ? 'Creando…' : 'Crear Cliente'}</Button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
-// ─── Buscador de clientes ───────────────────────────────────────────────────
-
-function ClienteSelector({ value, onChange, onToast, compacto }) {
-  const [search,     setSearch]     = useState('')
-  const [results,    setResults]    = useState([])
-  const [showDrop,   setShowDrop]   = useState(false)
-  const [showNew,    setShowNew]    = useState(false)
-  // [OPTIMIZACIÓN 6] Indicador visual de búsqueda en curso
-  const [searching,  setSearching]  = useState(false)
-  const wrapRef = useRef(null)
-  const anclaRef = useRef(null)
-  const inputId = useId()
-
-  // [OPTIMIZACIÓN 1] Debounce: el valor debounceado es el que dispara el fetch,
-  // no el valor crudo del input. Con 400 ms de delay (el mismo que ya usaba
-  // tu useDebounce), el usuario que escribe a ritmo normal genera 1 request
-  // en lugar de 1 por cada carácter.
-  const debouncedSearch = useDebounce(search, 400)
-
-  // [MOBILE/TABLET] Los resultados se dibujan en un portal con `position: fixed`, recortados al
-  // ancho de pantalla y a la zona visible (descontando el teclado virtual), abriendo hacia
-  // arriba si abajo no hay lugar. En escritorio se conserva el desplegable absoluto de siempre.
-  const estiloDrop = useDropdownAnclado({
-    abierto: compacto && showDrop && !value,
-    anclaRef,
-    compacto,
-    alturaMaxima: 320,
-  })
-
-  useEffect(() => {
-    const handler = e => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target) && !e.target.closest?.('[data-cliente-drop]')) setShowDrop(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [])
-
-  // [OPTIMIZACIÓN 1] El fetch de clientes ahora reacciona al valor debounceado,
-  // no al onChange del input. El input se actualiza instantáneamente (sin lag),
-  // pero la query a Supabase espera a que el usuario deje de escribir.
-  useEffect(() => {
-    if (!debouncedSearch.trim()) {
-      setResults([])
-      setShowDrop(false)
-      setSearching(false)
-      return
-    }
-    let cancelled = false
-    setSearching(true)
-    buscarClientes(debouncedSearch)
-      .then(({ porId, porNombre }) => {
-        if (cancelled) return
-        const seen = new Set(porId.map(c => c.idCliente))
-        setResults([...porId, ...porNombre.filter(c => !seen.has(c.idCliente))].slice(0, 8))
-        setShowDrop(true)
-      })
-      .catch(() => { if (!cancelled) setResults([]) })
-      .finally(() => { if (!cancelled) setSearching(false) })
-    return () => { cancelled = true }
-  }, [debouncedSearch])
-
-  function seleccionar(c) {
-    onChange(c)
-    setSearch(`${c.nombre} ${c.apellido}`)
-    setShowDrop(false)
-  }
-
-  function limpiar() { onChange(null); setSearch(''); setResults([]) }
-
-  function abrirNuevo() {
-    setShowDrop(false)
-    setTimeout(() => setShowNew(true), 50)
-  }
-
-  function handleCreated(cliente) {
-    seleccionar(cliente)
-    onToast('Cliente creado correctamente ✓')
-  }
-
-  // Mismo contenido en ambos modos (portal fijo en mobile/tablet, absoluto en escritorio).
-  const contenidoResultados = results.length === 0 ? (
-    <div className="px-4 py-3 text-surface-300 text-sm font-body">
-      Sin resultados.{' '}
-      <button onClick={abrirNuevo}
-        className="text-brand-400 underline hover:text-brand-300 inline-flex items-center min-h-[44px]
-                   min-[1025px]:inline-block min-[1025px]:min-h-0">
-        Crear cliente nuevo
-      </button>
-    </div>
-  ) : (
-    results.map(c => (
-      <button key={c.idCliente} onClick={() => seleccionar(c)}
-        className="w-full text-left px-4 py-3 min-[1025px]:py-2.5 hover:bg-surface-700 transition-colors border-b border-surface-700/60 last:border-0">
-        <p className="text-white text-sm font-body break-words">{c.nombre} {c.apellido}</p>
-        <p className="text-surface-400 text-xs font-mono break-words">ID #{c.idCliente} · {c.telefono || ''}</p>
-      </button>
-    ))
-  )
-
-  return (
-    <div ref={wrapRef} className="relative">
-      <label htmlFor={inputId} className="block text-surface-300 text-sm min-[1025px]:text-xs tracking-widest uppercase font-body mb-1">Cliente</label>
-
-      {value ? (
-        <div className="flex items-center gap-3 bg-surface-700 border border-brand-500/40 rounded-xl px-4 py-2.5">
-          <div className="flex-1 min-w-0">
-            <p className="text-white text-sm font-body break-words">{value.nombre} {value.apellido}</p>
-            <p className="text-surface-400 text-xs font-mono break-words">ID #{value.idCliente} · {value.mail || 'Sin mail'}</p>
-          </div>
-          {/* [MOBILE] La × medía ~12 px: ahora el área táctil es de 44×44 (en escritorio, igual que antes). */}
-          <button onClick={limpiar} aria-label="Quitar cliente seleccionado"
-            className="flex items-center justify-center -my-2 -mr-3 min-h-[44px] min-w-[44px]
-                       min-[1025px]:block min-[1025px]:m-0 min-[1025px]:min-h-0 min-[1025px]:min-w-0
-                       text-surface-400 hover:text-red-400 transition-colors text-xl leading-none">×</button>
-        </div>
-      ) : (
-        <>
-          <div ref={anclaRef} className="relative">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-surface-400 pointer-events-none" aria-hidden="true" />
-            {/* [OPTIMIZACIÓN 1] onChange actualiza solo estado local — sin fetch directo */}
-            {/* [MOBILE] 16 px en ≤ 1024 px: con menos, iOS hace zoom al enfocar el campo. */}
-            <input
-              id={inputId}
-              value={search}
-              onChange={e => { setSearch(e.target.value) }}
-              onFocus={() => search && results.length > 0 && setShowDrop(true)}
-              placeholder="Buscá por nombre o ID..."
-              autoComplete="off"
-              enterKeyHint="search"
-              className="w-full bg-surface-700 border border-surface-600 rounded-xl pl-9 pr-9 py-2.5
-                         text-white text-base min-[1025px]:text-sm font-body placeholder-surface-500
-                         focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/30 transition-all"
-            />
-            {/* [OPTIMIZACIÓN 6] Spinner mientras la búsqueda está en curso */}
-            {searching && (
-              <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                <div className="w-3.5 h-3.5 border-2 border-brand-500/30 border-t-brand-400 rounded-full animate-spin motion-reduce:animate-none" />
-              </div>
-            )}
-          </div>
-
-          {/* Anuncia la cantidad de resultados a lectores de pantalla sin moverles el foco. */}
-          <p role="status" className="sr-only">{showDrop ? `${results.length} resultados` : ''}</p>
-
-          {showDrop && (compacto ? (
-            estiloDrop && createPortal(
-              <div data-cliente-drop style={estiloDrop}
-                className="bg-surface-800 border border-surface-600 rounded-xl shadow-2xl overflow-y-auto overscroll-contain">
-                {contenidoResultados}
-              </div>,
-              document.body
-            )
-          ) : (
-            <div className="absolute z-[9999] top-full mt-1 w-full bg-surface-800 border border-surface-600
-                            rounded-xl shadow-2xl overflow-hidden">
-              {contenidoResultados}
-            </div>
-          ))}
-        </>
-      )}
-
-      {!value && (
-        <button onClick={abrirNuevo}
-          className="mt-1.5 flex items-center gap-1.5 min-h-[44px] min-[1025px]:min-h-0 text-sm min-[1025px]:text-xs
-                     text-surface-400 hover:text-brand-400 transition-colors font-body">
-          <UserPlus size={12} aria-hidden="true" /> Crear cliente nuevo
-        </button>
-      )}
-
-      <NuevoClienteModal open={showNew} onClose={() => setShowNew(false)} onCreated={handleCreated} />
     </div>
   )
 }
@@ -1507,7 +1246,7 @@ export default function Presupuestador({ presupuestoEditar, onEditarVolver, onVe
       <Card className="p-4 sm:p-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
           <div className="md:col-span-2 min-w-0">
-            <ClienteSelector value={cliente} onChange={v => { setCliente(v); setError('') }} onToast={setToast} compacto={compacto} />
+            <BuscadorCliente value={cliente} onChange={v => { setCliente(v); setError('') }} onToast={setToast} compacto={compacto} permitirCrear />
           </div>
           <div>
             <label className="block text-surface-300 text-sm min-[1025px]:text-xs tracking-widest uppercase font-body mb-1">Fecha</label>
